@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build and validation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential flex bison m4 bc perl \
+            libelf-dev zlib1g-dev libssl-dev \
+            curl xz-utils cpio gzip gdisk mtools xorriso \
+            python3 qemu-system-x86 ovmf
+
+      - name: Cache Linux 6.12.123 source tarball
+        uses: actions/cache@v4
+        with:
+          path: build/linux-6.12.123.tar.xz
+          key: linux-6.12.123-392e4f76
+
+      - name: Locate OVMF firmware
+        id: ovmf
+        run: |
+          if [ -f /usr/share/ovmf/OVMF.fd ]; then
+            echo "path=/usr/share/ovmf/OVMF.fd" >> "$GITHUB_OUTPUT"
+          elif [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ] && [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+            mkdir -p build
+            cat /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_CODE_4M.fd > build/OVMF.fd
+            echo "path=$(pwd)/build/OVMF.fd" >> "$GITHUB_OUTPUT"
+          else
+            echo "No suitable OVMF firmware found" >&2
+            exit 1
+          fi
+
+      - name: Build and verify release (USB image + full QEMU suite)
+        run: make -j"$(nproc)" release OVMF="${{ steps.ovmf.outputs.path }}"
+
+      - name: Build and smoke-test UEFI ISO
+        run: |
+          make iso
+          make smoke-iso OVMF="${{ steps.ovmf.outputs.path }}"
+
+      - name: Stage release assets and verify SHA256SUMS
+        id: meta
+        run: |
+          VER="$(sed -n 's/^#define DIAG_VERSION "\(.*\)"/\1/p' src/session.h)"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          rm -rf build/release-assets
+          mkdir -p build/release-assets
+          cp "build/DiagnosticsOS-${VER}.iso" build/release-assets/
+          cp build/diagnostics-uefi.img "build/release-assets/DiagnosticsOS-${VER}.img"
+          cp build/BOOTX64.EFI build/release-assets/
+          cp build/LINUX.EFI build/release-assets/
+          cd build/release-assets
+          sha256sum "DiagnosticsOS-${VER}.iso" "DiagnosticsOS-${VER}.img" BOOTX64.EFI LINUX.EFI > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          ls -lh
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiagnosticsOS-${{ steps.meta.outputs.version }}
+          path: build/release-assets/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          cat > build/release-notes.md <<EOF
+          ## DiagnosticsOS ${VER} (x86_64 UEFI)
+
+          Standalone, host-OS-independent hardware diagnostics image combining the Pre-OS UEFI Memory Engine (\`BOOTX64.EFI\`) and embedded Linux 6.12.123 LTS EFI stub (\`LINUX.EFI\`).
+
+          ### Downloads
+          - **\`DiagnosticsOS-${VER}.iso\`** — Bootable UEFI ISO for Ventoy, VMs (VirtualBox, VMware, QEMU) and optical/virtual media. Runs read-only and keeps results on screen for inspection.
+          - **\`DiagnosticsOS-${VER}.img\`** — Raw 64 MiB GPT USB disk image (recommended for physical laptops). Flash with \`sudo ./tools/flash_usb.sh /dev/sdX\` to enable autonomous TXT/JSON report export into the \`DIAGREP\` partition and automatic power-off.
+          - **\`BOOTX64.EFI\`** / **\`LINUX.EFI\`** — Individual verified EFI binaries.
+          - **\`SHA256SUMS\`** — Verified SHA-256 checksums for all release assets.
+
+          > **Note:** Disable Secure Boot in UEFI setup (binaries are unsigned).
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/release-assets/* --clobber
+            gh release edit "$TAG" --notes-file build/release-notes.md
+          else
+            gh release create "$TAG" build/release-assets/* \
+              --title "DiagnosticsOS ${VER}" \
+              --notes-file build/release-notes.md
+          fi

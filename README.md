@@ -2,7 +2,15 @@
 
 **Standalone, host-OS-independent hardware diagnostics OS for x86_64 UEFI laptops and workstations.**
 
-Boot directly from a single **64 MiB GPT USB image** — no GRUB, no desktop environment, no installed OS required, and zero writes to internal drives. DiagnosticsOS combines a **Pre-OS UEFI Memory Engine** (`BOOTX64.EFI`) with a minimal embedded **Linux 6.12.123 LTS** EFI stub (`LINUX.EFI`), a direct 32-bit framebuffer UI, cross-component correlation, an auditable technician decision engine, and byte-for-byte verified TXT/JSON evidence export.
+Boot directly from a single **64 MiB GPT USB image** (or bootable **UEFI ISO**) — no GRUB, no desktop environment, no installed OS required, and zero writes to internal drives. DiagnosticsOS combines a **Pre-OS UEFI Memory Engine** (`BOOTX64.EFI`) with a minimal embedded **Linux 6.12.123 LTS** EFI stub (`LINUX.EFI`), a direct 32-bit framebuffer UI, cross-component correlation, an auditable technician decision engine, and byte-for-byte verified TXT/JSON evidence export.
+
+## Download
+
+Prebuilt binaries are compiled, tested in QEMU/OVMF, and published automatically via GitHub Actions on every tagged release:
+
+- **Direct ISO download (v2.0.0):** [`DiagnosticsOS-2.0.0.iso`](https://github.com/spnoble001/diagnosticOS/releases/download/v2.0.0/DiagnosticsOS-2.0.0.iso) — *read-only UEFI ISO for Ventoy, VMs (VirtualBox, VMware, QEMU) and virtual media; results stay on screen.*
+- **Direct USB image download (v2.0.0):** [`DiagnosticsOS-2.0.0.img`](https://github.com/spnoble001/diagnosticOS/releases/download/v2.0.0/DiagnosticsOS-2.0.0.img) — *raw 64 MiB GPT image recommended for physical laptops; enables autonomous TXT/JSON report export to `DIAGREP` and automatic power-off.*
+- **Checksums:** [`SHA256SUMS`](https://github.com/spnoble001/diagnosticOS/releases/download/v2.0.0/SHA256SUMS) · [Latest release](https://github.com/spnoble001/diagnosticOS/releases/latest)
 
 ## Key Capabilities
 
@@ -211,10 +219,12 @@ Every check records `PASS`, `FAIL` or `SKIPPED` (`N/A`) under `"interactive"` in
 
 ## Unprivileged Build
 
-On Linux x86_64 you need GCC, static libc, binutils, GNU make, bash, flex, bison, m4, bc, Perl, libelf and zlib development headers, curl, sha256sum, tar, xz, cpio, gzip, gdisk, and mtools. Python 3 is required for EFI packaging and release validation. For VM testing you need QEMU x86_64 and non-Secure-Boot OVMF. Build from a path without spaces.
+On Linux x86_64 you need GCC, static libc, binutils, GNU make, bash, flex, bison, m4, bc, Perl, libelf and zlib development headers, curl, sha256sum, tar, xz, cpio, gzip, gdisk, mtools, and `xorriso` (for `make iso`). Python 3 is required for EFI packaging and release validation. For VM testing you need QEMU x86_64 and non-Secure-Boot OVMF. Build from a path without spaces.
 
 - `make -j8 uefi` downloads the source tarball from [kernel.org](https://cdn.kernel.org/pub/linux/kernel/v6.x/), verifies the pinned SHA-256 in the Makefile, and builds with `allnoconfig` plus `kernel/diagnostics.fragment`. The absolute CPIO path is appended at configure time. For offline builds, place the official `.tar.xz` in `build/` under its original filename. If you move the project directory, rebuild `build/` from scratch.
 - `make verify` validates the GPT layout and compares both EFI files in the image against their build outputs.
+- `make iso` packages `build/BOOTX64.EFI` and `build/LINUX.EFI` into a hybrid bootable UEFI ISO (`build/DiagnosticsOS-2.0.0.iso`) using `xorriso` and a FAT16 El Torito EFI boot image.
+- `make smoke-iso OVMF=/path/to/OVMF.fd` boots `build/DiagnosticsOS-2.0.0.iso` under QEMU/OVMF and verifies the pre-OS memory menu, Linux 6.12.123 kernel boot, and diagnostics completion.
 - `make boot-uefi OVMF=/path/to/OVMF.fd` boots the virtual USB with graphical display and serial console. Use a complete firmware image, not CODE-only.
 - `make smoke OVMF=/path/to/OVMF.fd` boots the read-only image with synthetic SATA and NVMe disks, stops once diagnostics complete (up to 80 s timeout), and verifies `build/serial.log`.
 - `make smoke-export OVMF=/path/to/OVMF.fd` boots a writable copy of the USB image, verifies byte-for-byte `.txt` and `.json` report export into `DIAGREP:/reports/`, and confirms automatic power off.

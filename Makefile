@@ -122,6 +122,53 @@ verify: uefi
 	mdir -i build/diagnostics-uefi.img@@1M ::/firmware > /dev/null
 	mdir -i build/diagnostics-uefi.img@@59M ::/reports > /dev/null
 
+DIAG_VER := $(shell sed -n 's/^#define DIAG_VERSION "\(.*\)"/\1/p' src/session.h)
+ISO_OUT := build/DiagnosticsOS-$(DIAG_VER).iso
+.PHONY: iso smoke-iso
+iso: $(ISO_OUT)
+
+$(ISO_OUT): build/BOOTX64.EFI build/LINUX.EFI Makefile
+	rm -rf build/iso-root build/efi-iso.img $@.tmp
+	mkdir -p build/iso-root/EFI/BOOT build/iso-root/EFI/DIAGOS build/iso-root/boot
+	truncate -s 24M build/efi-iso.img
+	mformat -i build/efi-iso.img -T 49152 -v DIAGOS ::
+	mmd -i build/efi-iso.img ::/EFI ::/EFI/BOOT ::/EFI/DIAGOS
+	mcopy -i build/efi-iso.img build/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
+	mcopy -i build/efi-iso.img build/LINUX.EFI ::/EFI/DIAGOS/LINUX.EFI
+	cp build/BOOTX64.EFI build/iso-root/EFI/BOOT/BOOTX64.EFI
+	cp build/LINUX.EFI build/iso-root/EFI/DIAGOS/LINUX.EFI
+	cp build/efi-iso.img build/iso-root/boot/efiboot.img
+	xorriso -as mkisofs \
+	    -iso-level 3 \
+	    -joliet -joliet-long \
+	    -rational-rock \
+	    -V "DIAGNOSTICSOS" \
+	    -e boot/efiboot.img \
+	    -no-emul-boot \
+	    -isohybrid-gpt-basdat \
+	    -o $@.tmp \
+	    build/iso-root
+	mv $@.tmp $@
+
+smoke-iso: $(ISO_OUT)
+	@echo "Booting UEFI ISO under OVMF"
+	@rm -f build/serial-iso.log
+	@sh -c 'timeout 80 qemu-system-x86_64 -machine q35 -cpu max -m 256 -nic none -bios "$(OVMF)" \
+	    -device qemu-xhci -device usb-kbd \
+	    -cdrom "$(ISO_OUT)" \
+	    -display none -monitor none -serial stdio -no-reboot > build/serial-iso.log & \
+	    pid=$$!; \
+	    for i in $$(seq 1 80); do \
+	        if grep -Fq "Diagnostics complete" build/serial-iso.log 2>/dev/null; then break; fi; \
+	        kill -0 $$pid 2>/dev/null || break; \
+	        sleep 1; \
+	    done; \
+	    kill $$pid 2>/dev/null || true; \
+	    wait $$pid 2>/dev/null || true'
+	grep -F "DiagnosticsOS UEFI Memory Engine $(DIAG_VER)" build/serial-iso.log
+	grep -F 'Kernel: $(VERSION_LTS)' build/serial-iso.log
+	grep -F 'Diagnostics complete' build/serial-iso.log
+
 boot-uefi: build/diagnostics-uefi.img
 	$(VM) -serial stdio -monitor none
 
