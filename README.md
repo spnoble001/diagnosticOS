@@ -1,4 +1,54 @@
-# DiagnosticsOS 2.0.0 · x86_64 UEFI (Production Release)
+# DiagnosticsOS 2.0.0 · x86_64 UEFI
+
+**Standalone, host-OS-independent hardware diagnostics OS for x86_64 UEFI laptops and workstations.**
+
+Boot directly from a single **64 MiB GPT USB image** — no GRUB, no desktop environment, no installed OS required, and zero writes to internal drives. DiagnosticsOS combines a **Pre-OS UEFI Memory Engine** (`BOOTX64.EFI`) with a minimal embedded **Linux 6.12.123 LTS** EFI stub (`LINUX.EFI`), a direct 32-bit framebuffer UI, cross-component correlation, an auditable technician decision engine, and byte-for-byte verified TXT/JSON evidence export.
+
+## Key Capabilities
+
+| Area | What it checks |
+| --- | --- |
+| **Pre-OS UEFI Memory** | Tests `EfiConventionalMemory` above and below 4 GiB via `AllocateAddress` before Linux boots (address patterns, real moving inversions, SplitMix64 PRNG, `CLFLUSH`/fence). |
+| **CPU Integrity** | Per-logical-CPU pinned workers verifying integer, floating-point, SSE2/AVX/AVX2 SIMD lanes and working sets (up to 64 threads) with thermal cutoff. |
+| **Storage Health** | SMART-gated NVMe & SATA/ATA screening with bounded read-only `O_DIRECT` sampling, protection mode, peak temperature and SATA UDMA CRC deltas. |
+| **Power & Thermal** | Phased workload (idle → ramp → full load → cooldown) tracking CPU temperature, frequency, RAPL power, fan RPM, AC transitions, AC discharge streaks and throttle events. |
+| **PCIe & Bus Integrity** | Dynamic link width/speed monitoring under load, kernel PCIe AER (endpoint + Root Port), surprise-down detection and session-wide monotonic event log. |
+| **Peripherals & Firmware** | Wide in-tree Ethernet/Wi-Fi drivers (`e1000e`, `igc`, `r8169`, `r8152`, `iwlwifi`, `rtw88`/`rtw89`, `mt7921e`/`mt7925e`, `ath11k`/`ath12k`) with optional external firmware staging (zero blobs in repo). |
+| **Interactive Checks** | Guided one-pass operator tests for Display (7 full-screen patterns), Keyboard (`evdev` QWERTY matrix + stuck keys), Touchpad/Mouse, live USB/USB-C hotplug and UVC Webcam preview. |
+| **Correlation & Decision** | Multi-domain root-cause findings (e.g., PCIe bus vs. healthy SSD), deterministic `REUSE_READY` / `MANUAL_REVIEW` / `NEEDS_SERVICE` disposition, conservative confidence and prioritized actions. |
+
+## Screenshots
+
+> Real UEFI framebuffer captures from QEMU/OVMF validation runs (version labels reflect the milestone capture; the 2.0.0 layout adds **Interactive checks** and confidence/next-action summary lines).
+
+| Boot Home (Automatic 5 s countdown) | General Menu (Individual checks & duration) |
+| --- | --- |
+| ![DiagnosticsOS Boot Home](docs/images/boot-home.png) | ![DiagnosticsOS General Menu](docs/images/general-menu.png) |
+
+| Live Power & Thermal Load | Results Summary & Verified USB Export |
+| --- | --- |
+| ![DiagnosticsOS Live Power and Thermal Load](docs/images/thermal-load.png) | ![DiagnosticsOS Results Summary](docs/images/results-summary.png) |
+
+| Per-Logical-CPU Integrity Report | Storage SMART & Safe Read Report |
+| --- | --- |
+| ![DiagnosticsOS Per-CPU Integrity Report](docs/images/cpu-report.png) | ![DiagnosticsOS Storage SMART Report](docs/images/storage-report.png) |
+
+## Quick Start
+
+```sh
+# 1. Build, run the full 11-target QEMU/OVMF verification suite and generate SHA256SUMS
+make -j8 release OVMF=/usr/share/edk2/ovmf/OVMF.stateless.fd
+
+# 2. (Optional) Stage local Linux Wi-Fi/Ethernet firmware packs into ESP:/firmware
+make stage-firmware FW_ARGS="--profile compact"   # or --profile wide
+
+# 3. Flash raw image to a spare, unmounted USB stick (never an internal drive)
+sudo ./tools/flash_usb.sh /dev/sdX
+```
+
+Disable Secure Boot in UEFI setup (the binary is unsigned), plug in only **one** DiagnosticsOS USB, and boot from it. See [COMPATIBILITY.md](COMPATIBILITY.md) for the physical validation protocol and compatibility matrix.
+
+## Image Layout
 
 The USB image is `build/diagnostics-uefi.img`. It is a 64 MiB GPT disk image with two partitions: a 58 MiB FAT32 EFI System Partition (`DIAGOS`) containing `EFI/BOOT/BOOTX64.EFI` (the pre-OS UEFI Memory Engine), `EFI/DIAGOS/LINUX.EFI` (the embedded Linux 6.12.123 LTS EFI stub), and an optional `/firmware` directory for externally staged Linux firmware packs, plus a dedicated 4 MiB FAT16 reports partition (`DIAGREP`, fixed GPT `PARTUUID` `d1a60500-0000-4000-8000-000000000001`) with a `/reports` directory for exported evidence. Copying the `.img` file as a regular file inside a partition does not make it bootable; write it raw to the USB device.
 
