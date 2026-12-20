@@ -1,0 +1,8 @@
+dir /dev 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+dir /etc 0755 0 0
+file /etc/profiles.tsv profiles/reference.tsv 0644 0 0
+dir /mnt 0755 0 0
+dir /proc 0555 0 0
+dir /sys 0555 0 0
+file /init build/root/init 0755 0 0

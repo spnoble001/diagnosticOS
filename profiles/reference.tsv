@@ -1,0 +1,12 @@
+# DiagnosticsOS offline reference profiles (format v1)
+# Columns (tab-separated, 15 fields):
+# profile_id	bench_version	cpu_substr	vendor_substr	board_substr	ac_state	workers	duration_s	sample_count	provenance	p10_sustained	p50_sustained	p90_sustained	p10_retention	p50_retention
+#
+# Rules:
+# - ac_state: ac | battery | any
+# - vendor_substr / board_substr: substring match or * for wildcard
+# - sample_count must be >= 5 to be eligible for matching
+# - Generate validated rows from raw calibration runs with tools/mkprofiles.py
+#
+# Example (commented out until calibrated on real reference units):
+# thinkpad-t14g3-i5-ac	diag-mc-v2	i5-1245U	LENOVO	*	ac	8	6	12	lab-2026-q4	42000	46500	49000	82	91

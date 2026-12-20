@@ -1,0 +1,5 @@
+/build/
+
+/README-UEFI-MEMORY.md
+__pycache__/
+*.pyc
